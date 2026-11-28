@@ -1,48 +1,15 @@
-import { createHash, randomBytes, randomInt } from "node:crypto";
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { puzzles, SIZE } from "./puzzles.mjs";
+import {
+  RoomError, choosePuzzle, editRoom, hintChange, initialState, newRoomCode, newSeatToken,
+  requireRoom, roomCodePattern, roomSeat, seatTokenPattern, snapshot, staleEdit, tileChange,
+} from "./room-state.mjs";
 
-const roomAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const roomCodePattern = /^[A-HJ-NP-Z2-9]{8}$/;
-const seatTokenPattern = /^[\w-]{43}$/;
-const cleanBoard = () => Array(SIZE ** 2).fill(0);
-const credential = () => randomBytes(32).toString("base64url");
+export { RoomError } from "./room-state.mjs";
+
 const tokenHash = (token) => createHash("sha256").update(token).digest("hex");
 
-export class RoomError extends Error {
-  constructor(status, message, room) {
-    super(message);
-    this.status = status;
-    this.room = room;
-  }
-}
-
-function codeForRoom() {
-  return [...Array(8)].map(() => roomAlphabet[randomInt(roomAlphabet.length)]).join("");
-}
-
-export function snapshot(room, seat) {
-  const puzzle = puzzles[room.puzzle];
-  const { board, shared } = JSON.parse(room.state);
-  const ownAxis = seat === "rows" ? "rows" : "columns";
-  const otherAxis = ownAxis === "rows" ? "columns" : "rows";
-  return {
-    code: room.code,
-    revision: room.revision,
-    connected: Boolean(room.column_token),
-    completed: board.every((value) => value !== 0),
-    solved: board.every((value, index) => value === (puzzle.solution[index] ? 1 : 2)),
-    board,
-    seat,
-    clues: {
-      [ownAxis]: puzzle[ownAxis],
-      [otherAxis]: puzzle[otherAxis].map((clue, index) => shared[otherAxis] === index ? clue : null),
-    },
-    shared,
-  };
-}
-
-export function createRoomStore(filename = ":memory:", choosePuzzle = () => randomInt(puzzles.length)) {
+export function createRoomStore(filename = ":memory:", selectPuzzle = choosePuzzle) {
   const db = new DatabaseSync(filename);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
   db.exec(
@@ -60,81 +27,51 @@ export function createRoomStore(filename = ":memory:", choosePuzzle = () => rand
     "UPDATE rooms SET state = ?, revision = revision + 1 WHERE code = ? AND revision = ?"
   );
 
-  function requireRoom(code) {
-    if (!roomCodePattern.test(code)) throw new RoomError(400, "Enter a valid eight-character room code.");
-    const room = read.get(code);
-    if (!room) throw new RoomError(404, "That room could not be found. Check the invite code.");
-    return room;
+  function get(code) {
+    return requireRoom(roomCodePattern.test(code) && read.get(code), code);
   }
 
   function identify(room, token) {
     if (!seatTokenPattern.test(token || "")) throw new RoomError(403, "This room needs a valid seat.");
-    const hash = tokenHash(token);
-    if (hash === room.row_token) return "rows";
-    if (hash === room.column_token) return "columns";
-    throw new RoomError(403, "This room needs a valid seat.");
+    return roomSeat(room, tokenHash(token));
   }
 
   function change(code, token, revision, apply) {
-    const room = requireRoom(code);
+    const room = get(code);
     const seat = identify(room, token);
-    if (!Number.isInteger(revision) || revision < 0) throw new RoomError(400, "A board revision is required.");
-    if (revision !== room.revision) {
-      throw new RoomError(409, "Your partner updated the board. Check it and try again.", snapshot(room, seat));
-    }
-    if (!room.column_token) throw new RoomError(409, "Wait for your partner to join.", snapshot(room, seat));
-    if (snapshot(room, seat).solved) throw new RoomError(409, "This puzzle is already solved.", snapshot(room, seat));
-    const state = JSON.parse(room.state);
-    if (!apply(state, seat)) return snapshot(room, seat);
-    if (update.run(JSON.stringify(state), code, revision).changes !== 1) {
-      throw new RoomError(409, "Your partner updated the board. Check it and try again.", snapshot(requireRoom(code), seat));
-    }
-    return snapshot(requireRoom(code), seat);
+    const state = editRoom(room, seat, revision, apply);
+    if (state === null) return snapshot(room, seat);
+    if (update.run(state, code, revision).changes !== 1) throw staleEdit(get(code), seat);
+    return snapshot(get(code), seat);
   }
 
   return {
     createRoom() {
-      const token = credential();
-      const state = JSON.stringify({ board: cleanBoard(), shared: { rows: null, columns: null } });
-      const puzzle = choosePuzzle();
+      const token = newSeatToken();
+      const hash = tokenHash(token);
+      const state = initialState();
+      const puzzle = selectPuzzle();
       let code;
-      do { code = codeForRoom(); } while (create.run(code, tokenHash(token), puzzle, state).changes !== 1);
-      return { token, room: snapshot(requireRoom(code), "rows") };
+      do { code = newRoomCode(); } while (create.run(code, hash, puzzle, state).changes !== 1);
+      return { token, room: snapshot(get(code), "rows") };
     },
     joinRoom(code) {
-      requireRoom(code);
-      const token = credential();
+      get(code);
+      const token = newSeatToken();
       if (join.run(tokenHash(token), code).changes !== 1) {
         throw new RoomError(409, "This room already has two players.");
       }
-      return { token, room: snapshot(requireRoom(code), "columns") };
+      return { token, room: snapshot(get(code), "columns") };
     },
     getRoom(code, token) {
-      const room = requireRoom(code);
+      const room = get(code);
       return snapshot(room, identify(room, token));
     },
     markTile(code, token, body) {
-      const { index, mark, revision } = body;
-      if (!Number.isInteger(index) || index < 0 || index >= SIZE ** 2 || ![0, 1, 2].includes(mark)) {
-        throw new RoomError(400, "Choose a square on the board and a valid mark.");
-      }
-      return change(code, token, revision, (state) => {
-        if (state.board[index] === mark) return false;
-        state.board[index] = mark;
-        return true;
-      });
+      return change(code, token, body.revision, tileChange(body));
     },
     shareClue(code, token, body) {
-      const { line, revision } = body;
-      if (!Number.isInteger(line) || line < 0 || line >= SIZE) {
-        throw new RoomError(400, "Choose one of your four clues.");
-      }
-      return change(code, token, revision, (state, seat) => {
-        if (state.shared[seat] === line) return false;
-        if (state.shared[seat] !== null) throw new RoomError(409, "You already shared one clue.");
-        state.shared[seat] = line;
-        return true;
-      });
+      return change(code, token, body.revision, hintChange(body));
     },
     close() { db.close(); },
   };

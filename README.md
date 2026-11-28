@@ -33,7 +33,7 @@ docker run --rm -p 127.0.0.1:8091:8091 -v signal-grid-data:/app/data signal-grid
 
 The React and TypeScript interface and the Express API share one origin. Clients poll with a seat-specific ETag, so unchanged boards return HTTP 304 without a JSON body. For a two-player room and a 16-square board this keeps recovery and deployment simple. Push updates or a datastore shared across instances would be reasonable next steps if the app needed more traffic.
 
-The puzzle solution and unshared clues stay on the server. The demo uses one SQLite file and has no accounts or public room directory. Session storage preserves a seat in its own tab while it stays open. It is intended for local demonstrations.
+The puzzle solution and unshared clues stay on the server. The app has no accounts or public room directory. Session storage preserves a seat in its own tab while it stays open. The local Express server uses a SQLite file. The hosted Worker uses the same room rules with D1 and expires rooms after 24 hours.
 
 ## Checks
 
@@ -42,6 +42,6 @@ npm test
 npm run build
 ```
 
-The tests check puzzle uniqueness, private clues, joins, stale concurrent writes, repeated moves, invalid moves, hint limits, solved boards, HTTP 304 behavior, and persistence across a database restart. GitHub Actions runs both commands.
+The tests check puzzle uniqueness, private clues, joins, stale concurrent writes, repeated moves, invalid moves, hint limits, solved boards, HTTP 304 behavior, and persistence across a database restart. GitHub Actions runs the tests and builds the hosted Worker. The hosted tests exercise the same two-seat flow and check room expiration.
 
 A two-tab browser check covered joining a room, seeing the other player's moves, and returning to the same board after a refresh.
