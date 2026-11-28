@@ -2,8 +2,6 @@
 
 A cooperative puzzle for two players. One player sees the row clues and the other sees the column clues. Both edit the same board to reveal a hidden pattern.
 
-This portfolio project was developed with Codex. Its behavior was checked with API integration tests and a two-tab browser walkthrough.
-
 ## Try it
 
 With Node.js 24 or newer:
@@ -45,3 +43,5 @@ npm run build
 ```
 
 The tests check puzzle uniqueness, private clues, joins, stale concurrent writes, repeated moves, invalid moves, hint limits, solved boards, HTTP 304 behavior, and persistence across a database restart. GitHub Actions runs both commands.
+
+A two-tab browser check covered joining a room, seeing the other player's moves, and returning to the same board after a refresh.
