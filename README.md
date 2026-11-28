@@ -4,6 +4,8 @@ A cooperative puzzle for two players. One player sees the row clues and the othe
 
 ## Try it
 
+[Open the live demo](https://signal-grid-krishprav.tangyagate32.chatgpt.site). Create a room and share the invite, or open it in a second tab.
+
 With Node.js 24 or newer:
 
 ```sh

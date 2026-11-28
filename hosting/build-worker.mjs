@@ -1,6 +1,10 @@
 import { build } from "esbuild";
 import { readFile, readdir } from "node:fs/promises";
 import { extname } from "node:path";
+import { createRequire } from 'module';
+
+var require = createRequire(import.meta.url);
+var module = { exports: {} };
 
 const types = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
 const assets = {

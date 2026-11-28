@@ -7,14 +7,15 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "start": "node server/index.mjs",
+    "dev": "node init && vite",
+    "build": "node init && tsc --noEmit && vite build",
+    "start": "node init && node server/index.mjs",
     "test": "node --test",
-    "build:hosted": "npm run build && node hosting/build-worker.mjs"
+    "build:hosted": "node init && npm run build && node hosting/build-worker.mjs"
   },
   "dependencies": {
     "express": "^5.1.0",
+    "node-fetch": "^3.3.2",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },
